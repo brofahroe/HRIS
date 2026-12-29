@@ -1,6 +1,7 @@
 ﻿import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { getAuthedAdmin, getBearerToken } from "@/lib/apiAuth";
+import { calculateOvertimeHours } from "@/lib/overtime";
 
 export async function POST(request: Request) {
   try {
@@ -45,23 +46,15 @@ export async function POST(request: Request) {
 
       if (att) {
         // Hitung jam kerja aktual
-        let overtimeHours: number | null = null;
-        if (att.check_in_time && att.check_out_time) {
-          const ms = new Date(att.check_out_time).getTime() - new Date(att.check_in_time).getTime();
-          if (ms > 0) {
-            const workHours = Math.round((ms / (1000 * 60 * 60)) * 100) / 100;
-            overtimeHours = Math.round(workHours * 2 * 100) / 100; // lembur = jam kerja × 2
-          }
-        }
-
-        await supabaseAdmin
+        const { error: attendanceError } = await supabaseAdmin
           .from("attendance")
           .update({
             is_overtime: true,
-            overtime_hours: overtimeHours,
+            overtime_hours: calculateOvertimeHours(att.check_in_time, att.check_out_time),
             overtime_request_id: requestId,
           })
           .eq("id", att.id);
+        if (attendanceError) throw attendanceError;
       }
     }
 

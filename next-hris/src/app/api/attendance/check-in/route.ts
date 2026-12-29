@@ -1,6 +1,8 @@
 ﻿import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { getAuthedUser, getBearerToken } from "@/lib/apiAuth";
+import { checkOffDay } from "@/lib/holidayHelper";
+import { getWIBDate } from "@/lib/wib";
 
 // Haversine formula untuk menghitung jarak antara dua koordinat (dalam kilometer)
 function calculateDistance(lat1: number, lon1: number, lat2: number, lon2: number) {
@@ -51,18 +53,25 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Data koordinat tidak lengkap" }, { status: 400 });
     }
 
+    const todayStr = getWIBDate();
+    const holiday = await checkOffDay(todayStr);
+
     // Jika ada overtimeRequestId, pastikan itu benar milik user ini dan sudah disetujui —
     // mencegah user menempelkan ID lembur milik orang lain / yang belum disetujui.
     let verifiedOvertimeRequestId: string | undefined = undefined;
     if (overtimeRequestId) {
       const { data: otReq } = await supabaseAdmin
         .from("overtime_requests")
-        .select("id, user_id, status")
+        .select("id, user_id, date, status")
         .eq("id", overtimeRequestId)
         .single();
-      if (otReq && otReq.user_id === userId && otReq.status === "approved") {
+      if (otReq && otReq.user_id === userId && otReq.date === todayStr && otReq.status === "approved") {
         verifiedOvertimeRequestId = otReq.id;
       }
+    }
+
+    if (holiday.isOffDay && !verifiedOvertimeRequestId) {
+      return NextResponse.json({ error: "Check-in hari libur memerlukan persetujuan lembur." }, { status: 403 });
     }
 
     // 1. Validasi Jarak Lokasi (Cari lokasi terdekat)
@@ -96,8 +105,17 @@ export async function POST(request: Request) {
     cutoffWIB.setUTCHours(WORK_START_HOUR, 0, 0, 0); // 08:00 WIB diekspresikan dlm "WIB-as-UTC"
     const status = wibNow > cutoffWIB ? 'Terlambat' : 'Hadir';
 
-    // Tanggal WIB (YYYY-MM-DD di WIB)
-    const todayStr = wibNow.toISOString().slice(0, 10);
+    const { data: existing, error: findError } = await supabaseAdmin
+      .from('attendance')
+      .select('id, check_in_time')
+      .eq('user_id', userId)
+      .eq('date', todayStr)
+      .maybeSingle();
+
+    if (findError) throw findError;
+    if (existing?.check_in_time) {
+      return NextResponse.json({ error: "Anda sudah melakukan Check-In hari ini." }, { status: 409 });
+    }
 
     // 3. Upload Foto Selfie ke Supabase Storage
     let photoUrl = null;
@@ -130,30 +148,33 @@ export async function POST(request: Request) {
     }
 
     // 4. Simpan ke database
-    const { data, error } = await supabaseAdmin
-      .from('attendance')
-      .upsert({
-        user_id: userId,
-        date: todayStr,
-        check_in_time: now.toISOString(),
-        check_in_lat: lat,
-        check_in_lng: lng,
-        check_in_photo: photoUrl,
-        status: status,
-        // Tandai sebagai lembur jika ada overtimeRequestId yang terverifikasi (approval akan set is_overtime=true)
-        ...(verifiedOvertimeRequestId ? { overtime_request_id: verifiedOvertimeRequestId } : {}),
-      }, {
-        onConflict: 'user_id,date'
-      })
-      .select()
-      .single();
+    const attendance = {
+      user_id: userId,
+      date: todayStr,
+      check_in_time: now.toISOString(),
+      check_in_lat: lat,
+      check_in_lng: lng,
+      check_in_photo: photoUrl,
+      status: status,
+      ...(verifiedOvertimeRequestId ? { overtime_request_id: verifiedOvertimeRequestId, is_overtime: true } : {}),
+    };
+    const query = existing
+      ? supabaseAdmin.from('attendance').update(attendance).eq('id', existing.id).is('check_in_time', null)
+      : supabaseAdmin.from('attendance').insert(attendance);
+    const { data, error } = await query.select();
 
+    if (error?.code === '23505') {
+      return NextResponse.json({ error: "Anda sudah melakukan Check-In hari ini." }, { status: 409 });
+    }
     if (error) throw error;
+    if (!data?.length) {
+      return NextResponse.json({ error: "Anda sudah melakukan Check-In hari ini." }, { status: 409 });
+    }
 
     return NextResponse.json({ 
       success: true, 
       message: `Berhasil Check In - ${status}`,
-      data 
+      data: data[0]
     });
 
   } catch (error: any) {

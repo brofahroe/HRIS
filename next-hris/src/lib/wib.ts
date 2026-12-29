@@ -16,3 +16,8 @@ export function getWIBNow(): Date {
 export function getWIBDate(now: Date = getWIBNow()): string {
   return now.toISOString().slice(0, 10);
 }
+
+/** Hari kalender WIB, tanpa bergantung pada zona waktu browser atau server. */
+export function getWIBWeekday(dateStr: string): number {
+  return new Date(`${dateStr}T00:00:00Z`).getUTCDay();
+}

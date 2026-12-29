@@ -1,6 +1,7 @@
 ﻿import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { getAuthedUser, getBearerToken } from "@/lib/apiAuth";
+import { calculateOvertimeHours } from "@/lib/overtime";
 
 function calculateDistance(lat1: number, lon1: number, lat2: number, lon2: number) {
   const R = 6371; // Radius bumi dalam km
@@ -77,7 +78,7 @@ export async function POST(request: Request) {
 
     const { data: existing, error: findError } = await supabaseAdmin
       .from('attendance')
-      .select('id, check_in_time, notes')
+      .select('id, check_in_time, notes, is_overtime, overtime_request_id')
       .eq('user_id', userId)
       .eq('date', todayStr)
       .single();
@@ -129,6 +130,7 @@ export async function POST(request: Request) {
     }
 
     const notes = normalizeNotes(existing.notes, totalHours);
+    const isOvertime = existing.is_overtime || !!existing.overtime_request_id;
 
     const { data, error } = await supabaseAdmin
       .from('attendance')
@@ -138,7 +140,8 @@ export async function POST(request: Request) {
         check_out_lng: lng,
         check_out_photo: photoUrl,
         notes: notes,
-        work_update: workUpdate ? workUpdate.trim() : null
+        work_update: workUpdate ? workUpdate.trim() : null,
+        ...(isOvertime ? { is_overtime: true, overtime_hours: calculateOvertimeHours(existing.check_in_time, checkOutTime) } : {}),
       })
       .eq('id', existing.id)
       .select()

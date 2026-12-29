@@ -9,6 +9,8 @@
  * { data: { isHoliday: boolean, holidays: [{ localName, isNationalHoliday }] } }
  */
 
+import { getWIBWeekday } from "./wib";
+
 export interface HolidayInfo {
   isOffDay: boolean;     // true jika Minggu ATAU libur nasional
   isSunday: boolean;
@@ -22,8 +24,7 @@ const cache: Record<string, HolidayInfo> = {};
 export async function checkOffDay(dateStr: string): Promise<HolidayInfo> {
   if (cache[dateStr]) return cache[dateStr];
 
-  const date = new Date(dateStr);
-  const isSunday = date.getDay() === 0; // 0 = Minggu
+  const isSunday = getWIBWeekday(dateStr) === 0; // 0 = Minggu
 
   let isHoliday = false;
   let holidayName: string | undefined;
@@ -46,9 +47,14 @@ export async function checkOffDay(dateStr: string): Promise<HolidayInfo> {
           holidayName = national.localName ?? national.name;
         }
       }
+    } else {
+      console.error("Gagal memeriksa hari libur:", res.status);
+      return { isOffDay: isSunday, isSunday, isHoliday: false };
     }
-  } catch {
+  } catch (error) {
     // Jika API gagal, andalkan deteksi hari Minggu saja
+    console.error("Gagal memeriksa hari libur:", error);
+    return { isOffDay: isSunday, isSunday, isHoliday: false };
   }
 
   const result: HolidayInfo = {

@@ -9,7 +9,8 @@ import { getWIBDate } from "@/lib/wib";
 import { LogOut, MapPin, Clock, Camera, CheckCircle, X, ClipboardList, AlertTriangle, Loader2 } from "lucide-react";
 import ForceChangePassword from "@/app/components/ForceChangePassword";
 import NotificationBanner from "@/app/components/NotificationBanner";
-import { getAttendanceNotification, WIB_NOW } from "@/lib/attendanceNotifications";
+import { getAttendanceNotification, getAttendanceNotificationDismissalKey, WIB_NOW } from "@/lib/attendanceNotifications";
+import { checkOffDay } from "@/lib/holidayHelper";
 
 type ModalStep = 'camera' | 'form';
 type OvertimeStatus = 'idle' | 'pending' | 'approved' | 'rejected';
@@ -51,15 +52,15 @@ export default function DashboardPage() {
     const checkNotification = () => {
       if (loading) return;
 
-      const dismissedKey = `att-notif-dismissed-${notification?.type || 'any'}`;
-      const dismissed = localStorage.getItem(dismissedKey);
-      if (dismissed) return;
-
       const notif = getAttendanceNotification(
         WIB_NOW(),
         isOffDay,
-        todayAttendance ? { check_in_time: todayAttendance.check_in_time } : null
+        todayAttendance
       );
+      if (notif && localStorage.getItem(getAttendanceNotificationDismissalKey(notif.type))) {
+        setNotification(null);
+        return;
+      }
       setNotification(notif);
     };
 
@@ -93,25 +94,9 @@ export default function DashboardPage() {
 
         // Cek apakah hari ini hari libur/minggu
         const todayStr = getWIBDate();
-        const dow = new Date().getDay();
-        let offDay = false;
-        let label = '';
-
-        if (dow === 0) { offDay = true; label = 'Hari Minggu'; }
-
-        if (!offDay) {
-          try {
-            const res = await fetch(`https://titimangsa.sangkan.dev/v1/holidays/check?date=${todayStr}`);
-            if (res.ok) {
-              const json = await res.json();
-              const data = json?.data;
-              if (data?.isHoliday) {
-                const national = (data.holidays ?? []).find((h: any) => h.isNationalHoliday);
-                if (national) { offDay = true; label = national.localName ?? national.name; }
-              }
-            }
-          } catch { /* fallback Minggu saja */ }
-        }
+        const holiday = await checkOffDay(todayStr);
+        const offDay = holiday.isOffDay;
+        const label = holiday.isSunday ? 'Hari Minggu' : holiday.holidayName || '';
 
         setIsOffDay(offDay);
         setOffDayLabel(label);
@@ -311,7 +296,7 @@ export default function DashboardPage() {
           <NotificationBanner
             notification={notification}
             onDismiss={() => {
-              localStorage.setItem(`att-notif-dismissed-${notification.type}`, "1");
+              localStorage.setItem(getAttendanceNotificationDismissalKey(notification.type), "1");
               setNotification(null);
             }}
           />

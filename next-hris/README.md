@@ -26,6 +26,12 @@ Sistem Human Resource Information System (HRIS) modern yang dibangun sebagai pen
 5. Jalankan server lokal: `npm run dev`
 6. Buka [http://localhost:3000](http://localhost:3000)
 
+## Pengujian
+Jalankan `npm test` dari folder `next-hris` untuk menguji logika absensi dan notifikasi tanpa koneksi database.
+
+## Ekspor Laporan Absensi
+CSV menggunakan jam masuk dan pulang dalam format `hh:mm:ss` (24 jam, WIB), tanpa label zona waktu. Kolom `Durasi (Menit)` berisi total menit penuh antara masuk dan pulang; kosong jika salah satu waktu tidak tersedia.
+
 ## Skema Database
 Silakan eksekusi perintah SQL yang terdapat pada `supabase_schema.sql` di SQL Editor pada proyek Supabase Anda.
 

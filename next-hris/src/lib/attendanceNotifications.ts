@@ -1,4 +1,4 @@
-import { WIB_OFFSET_HOURS } from "./wib";
+import { getWIBDate, WIB_OFFSET_HOURS } from "./wib";
 
 /**
  * WIB wall-clock helpers untuk notifikasi absensi.
@@ -18,6 +18,10 @@ export interface AttendanceNotification {
   urgency: "info" | "warning" | "urgent";
 }
 
+export function getAttendanceNotificationDismissalKey(type: AttendanceNotification["type"], date = getWIBDate()): string {
+  return `att-notif-dismissed-${date}-${type}`;
+}
+
 /**
  * Menentukan notifikasi absensi yang harus ditampilkan ke pengguna.
  *
@@ -35,8 +39,7 @@ export function getAttendanceNotification(
   if (isOffDay) return null;
 
   const wibHours = now.getUTCHours();
-  const wibMinutes = now.getUTCMinutes;
-  const currentMinutes = wibHours * 60 + wibMinutes();
+  const currentMinutes = wibHours * 60 + now.getUTCMinutes();
 
   // Window 07:30 – 08:30 WIB  → ingatkan check-in
   const checkInStart = 7 * 60 + 30;

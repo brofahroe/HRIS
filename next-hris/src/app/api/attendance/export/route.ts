@@ -78,13 +78,22 @@ export async function GET(request: Request) {
     const fmtTime = (iso: string | null) => {
       if (!iso) return "";
       const d = new Date(iso);
-      d.setTime(d.getTime() + 7 * 60 * 60 * 1000);
-      const h = String(d.getUTCHours()).padStart(2, "0");
-      const m = String(d.getUTCMinutes()).padStart(2, "0");
-      return `${h}:${m} WIB`;
+      if (Number.isNaN(d.getTime())) return "";
+      return new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Jakarta",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hourCycle: "h23",
+      }).format(d);
     };
-    const fmtDate = (str: string) =>
-      new Date(str).toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" });
+    const fmtDate = (str: string) => {
+      const d = new Date(str);
+      const dd = String(d.getUTCDate()).padStart(2, "0");
+      const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
+      const yy = String(d.getUTCFullYear()).slice(-2);
+      return `${dd}-${mm}-${yy}`;
+    };
 
     const escapeCsv = (val: any) => {
       if (val === null || val === undefined) return "";
@@ -95,19 +104,15 @@ export async function GET(request: Request) {
       return s;
     };
 
-    const rows = [
-      ["Nama", "NIK", "Jabatan", "Divisi", "Tanggal", "Jam Masuk", "Jam Pulang", "Jam Kerja", "Status", "Update Kerja"],
+    const rows: (string | number)[][] = [
+      ["Nama", "NIK", "Jabatan", "Divisi", "Tanggal", "Jam Masuk", "Jam Pulang", "Durasi (Menit)", "Status", "Update Kerja"],
     ];
 
     for (const r of records) {
-      let jamKerja = "";
+      let duration: number | "" = "";
       if (r.check_in_time && r.check_out_time) {
         const ms = new Date(r.check_out_time).getTime() - new Date(r.check_in_time).getTime();
-        if (ms > 0) {
-          const h = Math.floor(ms / 3600000);
-          const m = Math.floor((ms % 3600000) / 60000);
-          jamKerja = `${h}j ${m}m`;
-        }
+        if (Number.isFinite(ms) && ms >= 0) duration = Math.floor(ms / 60000);
       }
       rows.push([
         r.users?.full_name ?? "",
@@ -117,7 +122,7 @@ export async function GET(request: Request) {
         fmtDate(r.date),
         fmtTime(r.check_in_time),
         fmtTime(r.check_out_time),
-        jamKerja,
+        duration,
         r.status ?? "",
         (r.work_update ?? "").replace(/\r?\n/g, " "),
       ]);

@@ -110,6 +110,9 @@ CREATE TABLE IF NOT EXISTS payroll (
   created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()),
   UNIQUE(user_id, month, year)
 );
+ALTER TABLE payroll ADD COLUMN IF NOT EXISTS overtime_hours NUMERIC(15, 2) DEFAULT 0;
+ALTER TABLE payroll ADD COLUMN IF NOT EXISTS overtime_pay NUMERIC(15, 2) DEFAULT 0;
+ALTER TABLE payroll ADD COLUMN IF NOT EXISTS cash_advance_deduction NUMERIC(15, 2) DEFAULT 0;
 
 -- 5b. Table: cash_advances
 CREATE TABLE IF NOT EXISTS cash_advances (
@@ -158,6 +161,14 @@ $$;
 REVOKE ALL ON FUNCTION public.current_user_role() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.current_user_role() TO authenticated, anon;
 
+CREATE OR REPLACE FUNCTION public.current_user_id()
+RETURNS UUID LANGUAGE sql STABLE SECURITY DEFINER
+AS $$
+  SELECT id FROM public.users WHERE auth_id = auth.uid();
+$$;
+REVOKE ALL ON FUNCTION public.current_user_id() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.current_user_id() TO authenticated, anon;
+
 -- 8. Policies.
 --    Kebijakan "view all" admin memakai current_user_role() (bukan sub-query ke
 --    tabel users itu sendiri) agar tidak rekursi. Policy yang sudah ada lewat
@@ -173,6 +184,10 @@ BEGIN
   DROP POLICY IF EXISTS "Admins can view all profiles" ON users;
   CREATE POLICY "Admins can view all profiles"
   ON users FOR SELECT USING (public.current_user_role() = 'Admin');
+
+  DROP POLICY IF EXISTS "Supervisors can view subordinate profiles" ON users;
+  CREATE POLICY "Supervisors can view subordinate profiles"
+  ON users FOR SELECT USING (public.current_user_role() = 'Supervisor');
 
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Employees can view own attendance') THEN
     CREATE POLICY "Employees can view own attendance"
@@ -203,10 +218,30 @@ BEGIN
 
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Employees can view own cash_advances') THEN
     CREATE POLICY "Employees can view own cash_advances"
-    ON cash_advances FOR SELECT USING (auth.uid() = (SELECT auth_id FROM users WHERE id = cash_advances.user_id));
+    ON cash_advances FOR SELECT USING (user_id = public.current_user_id());
   END IF;
+
+  DROP POLICY IF EXISTS "Employees can insert own cash_advances" ON cash_advances;
+  CREATE POLICY "Employees can insert own cash_advances"
+  ON cash_advances FOR INSERT WITH CHECK (user_id = public.current_user_id());
+
+  DROP POLICY IF EXISTS "Supervisors can view assigned cash_advances" ON cash_advances;
+  CREATE POLICY "Supervisors can view assigned cash_advances"
+  ON cash_advances FOR SELECT USING (
+    public.current_user_role() = 'Supervisor' AND (supervisor_id = public.current_user_id() OR supervisor_id IS NULL)
+  );
+
+  DROP POLICY IF EXISTS "Supervisors can update assigned cash_advances" ON cash_advances;
+  CREATE POLICY "Supervisors can update assigned cash_advances"
+  ON cash_advances FOR UPDATE USING (
+    public.current_user_role() = 'Supervisor' AND (supervisor_id = public.current_user_id() OR supervisor_id IS NULL)
+  );
 
   DROP POLICY IF EXISTS "Admins can view all cash_advances" ON cash_advances;
   CREATE POLICY "Admins can view all cash_advances"
   ON cash_advances FOR SELECT USING (public.current_user_role() = 'Admin');
+
+  DROP POLICY IF EXISTS "Admins can update all cash_advances" ON cash_advances;
+  CREATE POLICY "Admins can update all cash_advances"
+  ON cash_advances FOR UPDATE USING (public.current_user_role() = 'Admin');
 END $$;

@@ -94,7 +94,6 @@ export async function GET(request: Request) {
       const yy = String(d.getUTCFullYear()).slice(-2);
       return `${dd}-${mm}-${yy}`;
     };
-
     const escapeCsv = (val: any) => {
       if (val === null || val === undefined) return "";
       const s = String(val);

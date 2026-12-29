@@ -104,6 +104,7 @@ function mockAttendance(t, state, route = "check-in") {
     if (name === "@/lib/holidayHelper") return { checkOffDay: async () => ({ isOffDay: !!state.offDay }) };
     if (name === "@/lib/wib") return require("../src/lib/wib.ts");
     if (name === "@/lib/overtime") return require("../src/lib/overtime.ts");
+    if (name === "@/lib/officeLocations") return require("../src/lib/officeLocations.ts");
     return originalLoad.call(this, name, ...args);
   });
   const originalUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -120,7 +121,7 @@ function mockAttendance(t, state, route = "check-in") {
 }
 
 function attendanceRequest(extra = {}) {
-  return { json: async () => ({ lat: -8.1728895, lng: 112.5507406, ...extra }) };
+  return { json: async () => ({ lat: -8.17275556, lng: 112.55078611, ...extra }) };
 }
 
 test("check-in preserves an existing check-in and checkout instead of overwriting it", async (t) => {
